@@ -1,15 +1,12 @@
 services:
   - type: web
     name: milkyway
-    runtime: python
+    runtime: docker
     plan: free
-    # System Tesseract + Python OCR deps (native Python env on Render)
-    buildCommand: |
-      if command -v apt-get >/dev/null 2>&1; then
-        apt-get update -y && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng || true
-      fi
-      pip install -r requirements.txt
-    startCommand: uvicorn asgi:app --host 0.0.0.0 --port $PORT
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Docker image installs tesseract-ocr (see Dockerfile).
+    # Native Python runtime cannot reliably apt-install Tesseract on Render.
     envVars:
       - key: SECRET_KEY
         value: milkyway-stable-secret-key-change-in-production-please

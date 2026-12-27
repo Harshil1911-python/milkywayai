@@ -13,7 +13,8 @@ RUN apt-get update -y \
         libtesseract-dev \
         libgl1 \
         libglib2.0-0 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && tesseract --version
 
 WORKDIR /app
 COPY requirements.txt .
@@ -21,5 +22,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Render sets $PORT; default for local docker runs
+# Verify OCR binary is on PATH for pytesseract
+RUN which tesseract && test -x /usr/bin/tesseract
+
 CMD uvicorn asgi:app --host 0.0.0.0 --port ${PORT:-10000}
