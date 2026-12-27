@@ -55,6 +55,33 @@ def _milkyway_safe_log_activity(action, details):
         print("[milkyway] log_activity skip:", e)
 
 _app_module.log_activity = _milkyway_safe_log_activity
+
+# Replace incomplete /api/extract-file (old app.py defines helpers but never returns)
+def _api_extract_file_fixed():
+    """PDF + OCR + code AST chunking + semantic text chunks via core.file_extract."""
+    from flask import request
+    f = request.files.get('file') or request.files.get('files')
+    if not f or not f.filename:
+        return {'ok': False, 'error': 'No file uploaded'}, 400
+    data = f.read()
+    if not data:
+        return {'ok': False, 'error': 'Empty file'}, 400
+    try:
+        from core.file_extract import extract_uploaded_file
+        result = extract_uploaded_file(f.filename, data)
+    except Exception as e:
+        print('[milkyway] extract-file error:', e)
+        return {'ok': False, 'error': str(e)[:300]}, 500
+    if not result.get('ok'):
+        return result, 400
+    return result
+
+try:
+    flask_app.view_functions['api_extract_file'] = _app_module.login_required(_api_extract_file_fixed)
+    print('[milkyway] /api/extract-file wired to core.file_extract (OCR + PDF + code chunks)')
+except Exception as _ex_fix:
+    print('[milkyway] extract-file patch skip:', _ex_fix)
+
 from routes.oauth import oauth_bp
 
 if "oauth" not in flask_app.blueprints:
