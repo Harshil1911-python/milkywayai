@@ -3,7 +3,12 @@ services:
     name: milkyway
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    # System Tesseract + Python OCR deps (native Python env on Render)
+    buildCommand: |
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -y && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng || true
+      fi
+      pip install -r requirements.txt
     startCommand: uvicorn asgi:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: SECRET_KEY
@@ -18,3 +23,5 @@ services:
         value: admin@milkyway.com
       - key: MCP_RELAX_HOST_CHECK
         value: "1"
+      - key: TESSERACT_CMD
+        value: /usr/bin/tesseract
