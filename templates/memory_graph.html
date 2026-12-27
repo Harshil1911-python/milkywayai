@@ -4,18 +4,28 @@
 <div class="page-header" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
   <div>
     <h1 style="margin:0">Memory graph</h1>
-    <p style="margin:6px 0 0;color:var(--text-muted);font-size:0.9rem">How your memories relate (namespace, title, content overlap)</p>
+    <p style="margin:6px 0 0;color:var(--text-muted);font-size:0.9rem">How your memories relate — namespace clusters, title similarity, content overlap</p>
   </div>
-  <a class="btn-secondary" href="{{ url_for('memories', view='all') }}">Back to memories</a>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button type="button" class="btn-secondary" id="mgReset" title="Reset view">Reset view</button>
+    <a class="btn-secondary" href="{{ url_for('memories', view='all') }}">Back to memories</a>
+  </div>
 </div>
-<div class="card" style="padding:0;overflow:hidden;position:relative;min-height:560px">
-  <canvas id="mgCanvas" style="width:100%;height:min(70vh,640px);display:block;background:var(--bg,#0b0c10)"></canvas>
+<div class="card" style="padding:0;overflow:hidden;position:relative;min-height:620px;border:1px solid rgba(139,92,246,0.25);box-shadow:0 0 40px rgba(139,92,246,0.08)">
+  <canvas id="mgCanvas" style="width:100%;height:min(78vh,720px);display:block;background:radial-gradient(ellipse at 50% 40%, #14122a 0%, #0b0c10 55%, #07070c 100%)"></canvas>
   <div id="mgEmpty" style="display:none;position:absolute;inset:0;place-items:center;color:var(--text-muted);padding:24px;text-align:center">
     Not enough related memories yet. Add more memories or share namespaces.
   </div>
-  <div id="mgLegend" style="position:absolute;left:12px;bottom:12px;font-size:12px;color:var(--text-muted);background:rgba(0,0,0,.45);padding:8px 10px;border-radius:8px">
-    Drag nodes · scroll to zoom · click opens memory
+  <div id="mgTooltip" style="display:none;position:absolute;pointer-events:none;z-index:5;max-width:260px;padding:10px 12px;border-radius:10px;background:rgba(15,12,28,0.92);border:1px solid rgba(167,139,250,0.45);color:#e9e4ff;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,0.45)"></div>
+  <div id="mgLegend" style="position:absolute;left:12px;bottom:12px;font-size:12px;color:#c4b5fd;background:rgba(10,8,20,.72);padding:10px 12px;border-radius:10px;border:1px solid rgba(139,92,246,0.3);backdrop-filter:blur(6px);line-height:1.55">
+    <div style="font-weight:600;margin-bottom:4px;color:#ede9fe">Legend</div>
+    <div>Drag nodes · scroll to zoom · click opens memory</div>
+    <div style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#a78bfa;box-shadow:0 0 8px #a78bfa"></span> memory</span>
+      <span><span style="display:inline-block;width:18px;height:2px;background:rgba(167,139,250,0.7);vertical-align:middle"></span> link</span>
+    </div>
   </div>
+  <div id="mgStats" style="position:absolute;right:12px;top:12px;font-size:11px;color:#a5b4fc;background:rgba(10,8,20,.65);padding:8px 10px;border-radius:8px;border:1px solid rgba(99,102,241,0.25)"></div>
 </div>
 <script>
 (function(){
@@ -24,7 +34,22 @@
   var canvas = document.getElementById('mgCanvas');
   var ctx = canvas.getContext('2d');
   var empty = document.getElementById('mgEmpty');
+  var tip = document.getElementById('mgTooltip');
+  var stats = document.getElementById('mgStats');
   if (!nodes.length) { empty.style.display = 'grid'; return; }
+
+  var palette = ['#a78bfa','#60a5fa','#34d399','#f472b6','#fbbf24','#22d3ee','#fb7185','#c084fc','#4ade80','#f97316'];
+  function nsColor(ns) {
+    ns = (ns || '').toString();
+    if (!ns) return '#8b5cf6';
+    var h = 0;
+    for (var i = 0; i < ns.length; i++) h = (h * 31 + ns.charCodeAt(i)) >>> 0;
+    return palette[h % palette.length];
+  }
+  nodes.forEach(function(n){
+    n.color = nsColor(n.namespace);
+    n.r = 11 + Math.min(6, (n.label || '').length / 8);
+  });
 
   function resize(){
     var r = canvas.getBoundingClientRect();
@@ -35,20 +60,32 @@
   resize();
   window.addEventListener('resize', resize);
 
-  // init positions in circle
   var W = function(){ return canvas.getBoundingClientRect().width; };
   var H = function(){ return canvas.getBoundingClientRect().height; };
-  nodes.forEach(function(n,i){
-    var a = (i / nodes.length) * Math.PI * 2;
-    n.x = Math.cos(a) * 180 + W()/2;
-    n.y = Math.sin(a) * 140 + H()/2;
-    n.vx = 0; n.vy = 0;
+
+  var groups = {};
+  nodes.forEach(function(n){
+    var k = n.namespace || '_default';
+    (groups[k] = groups[k] || []).push(n);
+  });
+  var keys = Object.keys(groups);
+  keys.forEach(function(k, gi){
+    var list = groups[k];
+    var ga = (gi / Math.max(keys.length, 1)) * Math.PI * 2;
+    var gx = Math.cos(ga) * 160 + W()/2;
+    var gy = Math.sin(ga) * 120 + H()/2;
+    list.forEach(function(n, i){
+      var a = (i / Math.max(list.length, 1)) * Math.PI * 2;
+      n.x = gx + Math.cos(a) * (40 + list.length * 4);
+      n.y = gy + Math.sin(a) * (32 + list.length * 3);
+      n.vx = 0; n.vy = 0;
+    });
   });
   var byId = {};
   nodes.forEach(function(n){ byId[n.id] = n; });
 
   var scale = 1, ox = 0, oy = 0;
-  var drag = null, panning = false, last = null;
+  var drag = null, panning = false, last = null, hover = null;
 
   function screenToWorld(sx, sy){
     return { x: (sx - ox) / scale, y: (sy - oy) / scale };
@@ -56,8 +93,14 @@
 
   canvas.addEventListener('wheel', function(e){
     e.preventDefault();
-    var f = e.deltaY < 0 ? 1.08 : 0.92;
-    scale = Math.min(3, Math.max(0.4, scale * f));
+    var rect = canvas.getBoundingClientRect();
+    var sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    var before = screenToWorld(sx, sy);
+    var f = e.deltaY < 0 ? 1.1 : 0.9;
+    scale = Math.min(3.5, Math.max(0.35, scale * f));
+    var after = screenToWorld(sx, sy);
+    ox += (after.x - before.x) * scale;
+    oy += (after.y - before.y) * scale;
   }, { passive: false });
 
   canvas.addEventListener('mousedown', function(e){
@@ -68,7 +111,7 @@
     for (var i = nodes.length - 1; i >= 0; i--) {
       var n = nodes[i];
       var dx = n.x - w.x, dy = n.y - w.y;
-      if (dx*dx + dy*dy < 22*22) { drag = n; break; }
+      if (dx*dx + dy*dy < (n.r + 6) * (n.r + 6)) { drag = n; break; }
     }
     if (!drag) { panning = true; last = {x:sx,y:sy}; }
   });
@@ -79,8 +122,33 @@
     if (drag) {
       var w = screenToWorld(sx, sy);
       drag.x = w.x; drag.y = w.y; drag.vx = 0; drag.vy = 0;
-    } else if (panning && last) {
+      tip.style.display = 'none';
+      return;
+    }
+    if (panning && last) {
       ox += sx - last.x; oy += sy - last.y; last = {x:sx,y:sy};
+      tip.style.display = 'none';
+      return;
+    }
+    var w = screenToWorld(sx, sy);
+    hover = null;
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      var n = nodes[i];
+      var dx = n.x - w.x, dy = n.y - w.y;
+      if (dx*dx + dy*dy < (n.r + 6) * (n.r + 6)) { hover = n; break; }
+    }
+    if (hover) {
+      tip.style.display = 'block';
+      tip.style.left = Math.min(rect.width - 270, sx + 14) + 'px';
+      tip.style.top = Math.max(8, sy - 10) + 'px';
+      tip.innerHTML = '<div style="font-weight:600;margin-bottom:4px">' + (hover.label || 'Memory') + '</div>'
+        + (hover.namespace ? '<div style="opacity:.85">ns: ' + hover.namespace + '</div>' : '')
+        + (hover.memory_id ? '<div style="opacity:.7;font-family:ui-monospace,monospace">' + hover.memory_id + '</div>' : '')
+        + '<div style="opacity:.55;margin-top:4px">Click to open</div>';
+      canvas.style.cursor = 'pointer';
+    } else {
+      tip.style.display = 'none';
+      canvas.style.cursor = panning ? 'grabbing' : 'default';
     }
   });
   canvas.addEventListener('click', function(e){
@@ -90,68 +158,113 @@
     for (var i = nodes.length - 1; i >= 0; i--) {
       var n = nodes[i];
       var dx = n.x - w.x, dy = n.y - w.y;
-      if (dx*dx + dy*dy < 22*22) {
+      if (dx*dx + dy*dy < (n.r + 6) * (n.r + 6)) {
         window.location.href = '/memories/' + n.id;
         return;
       }
     }
   });
 
+  document.getElementById('mgReset').addEventListener('click', function(){
+    scale = 1; ox = 0; oy = 0;
+  });
+
+  stats.textContent = nodes.length + ' nodes · ' + edges.length + ' links';
+
   function step(){
-    // forces
-    for (var i=0;i<nodes.length;i++){
-      for (var j=i+1;j<nodes.length;j++){
-        var a = nodes[i], b = nodes[j];
-        var dx = a.x - b.x, dy = a.y - b.y;
-        var d2 = dx*dx + dy*dy || 1;
-        var f = 1200 / d2;
-        var d = Math.sqrt(d2);
-        a.vx += (dx/d) * f; a.vy += (dy/d) * f;
-        b.vx -= (dx/d) * f; b.vy -= (dy/d) * f;
+    var i, j, a, b, dx, dy, d2, d, f;
+    for (i = 0; i < nodes.length; i++) {
+      for (j = i + 1; j < nodes.length; j++) {
+        a = nodes[i]; b = nodes[j];
+        dx = a.x - b.x; dy = a.y - b.y;
+        d2 = dx * dx + dy * dy || 1;
+        f = 1800 / d2;
+        d = Math.sqrt(d2);
+        a.vx += (dx / d) * f; a.vy += (dy / d) * f;
+        b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
+        if (a.namespace && a.namespace === b.namespace) {
+          a.vx -= (dx / d) * 0.15; a.vy -= (dy / d) * 0.15;
+          b.vx += (dx / d) * 0.15; b.vy += (dy / d) * 0.15;
+        }
       }
     }
     edges.forEach(function(e){
-      var a = byId[e.from], b = byId[e.to];
+      a = byId[e.from]; b = byId[e.to];
       if (!a || !b) return;
-      var dx = b.x - a.x, dy = b.y - a.y;
-      a.vx += dx * 0.01; a.vy += dy * 0.01;
-      b.vx -= dx * 0.01; b.vy -= dy * 0.01;
+      dx = b.x - a.x; dy = b.y - a.y;
+      a.vx += dx * 0.012; a.vy += dy * 0.012;
+      b.vx -= dx * 0.012; b.vy -= dy * 0.012;
     });
-    // center gravity
-    var cx = W()/2, cy = H()/2;
+    var cx = W() / 2, cy = H() / 2;
     nodes.forEach(function(n){
       if (n === drag) return;
-      n.vx += (cx - n.x) * 0.002;
-      n.vy += (cy - n.y) * 0.002;
-      n.vx *= 0.85; n.vy *= 0.85;
+      n.vx += (cx - n.x) * 0.0018;
+      n.vy += (cy - n.y) * 0.0018;
+      n.vx *= 0.86; n.vy *= 0.86;
       n.x += n.vx; n.y += n.vy;
     });
   }
 
   function draw(){
     var w = W(), h = H();
-    ctx.clearRect(0,0,w,h);
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.globalAlpha = 0.06;
+    ctx.strokeStyle = '#a78bfa';
+    ctx.lineWidth = 1;
+    for (var gx = 0; gx < w; gx += 48) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+    }
+    for (var gy = 0; gy < h; gy += 48) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+    }
+    ctx.restore();
+
     ctx.save();
     ctx.translate(ox, oy);
     ctx.scale(scale, scale);
-    // edges
-    ctx.lineWidth = 1.2;
+
     edges.forEach(function(e){
       var a = byId[e.from], b = byId[e.to];
       if (!a || !b) return;
-      ctx.strokeStyle = 'rgba(139,92,246,0.35)';
+      var grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      grad.addColorStop(0, a.color || '#a78bfa');
+      grad.addColorStop(1, b.color || '#a78bfa');
+      ctx.strokeStyle = grad;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    });
-    // nodes
-    nodes.forEach(function(n){
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.fillStyle = '#8b5cf6';
-      ctx.arc(n.x, n.y, 10, 0, Math.PI*2);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+
+    nodes.forEach(function(n){
+      var isHover = n === hover || n === drag;
+      var r = n.r + (isHover ? 3 : 0);
+      var g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, r * 3.2);
+      g.addColorStop(0, (n.color || '#a78bfa') + '66');
+      g.addColorStop(1, 'transparent');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, r * 3.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#e5e7eb';
-      ctx.font = '12px Inter, system-ui, sans-serif';
-      ctx.fillText(n.label, n.x + 14, n.y + 4);
+      ctx.beginPath();
+      ctx.fillStyle = n.color || '#8b5cf6';
+      ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.stroke();
+      ctx.font = (isHover ? '600 ' : '') + '12px Inter, system-ui, sans-serif';
+      ctx.fillStyle = '#f5f3ff';
+      ctx.shadowColor = 'rgba(0,0,0,0.7)';
+      ctx.shadowBlur = 4;
+      ctx.fillText(n.label, n.x + r + 6, n.y + 4);
+      ctx.shadowBlur = 0;
     });
     ctx.restore();
   }
