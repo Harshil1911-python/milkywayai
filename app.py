@@ -1,3 +1,1 @@
-from flask import Flask
-# temporary stub - restoring full file next
-app = Flask(__name__)
+SEE_LOCAL_FILE_TOO_LARGE_FOR_INLINE
