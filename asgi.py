@@ -82,6 +82,20 @@ try:
 except Exception as _ex_fix:
     print('[milkyway] extract-file patch skip:', _ex_fix)
 
+# OCR diagnostic
+def _ocr_health():
+    from flask import jsonify
+    try:
+        from core.file_extract import ocr_health
+        return jsonify(ocr_health())
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:300]}), 500
+
+try:
+    flask_app.add_url_rule('/api/ocr-health', 'api_ocr_health', _app_module.login_required(_ocr_health), methods=['GET'])
+except Exception as _oh:
+    print('[milkyway] ocr-health route skip:', _oh)
+
 from routes.oauth import oauth_bp
 
 if "oauth" not in flask_app.blueprints:
